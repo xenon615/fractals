@@ -1,10 +1,8 @@
-use eframe::{egui::{
-    self, Color32, ColorImage, Image, Rect, Response, TextureHandle, TextureOptions, Ui, Vec2, ecolor::Hsva, load::SizedTexture, vec2,
-}, emath::Numeric};
-use tracing_appender::non_blocking;
-use tracing_subscriber::fmt;
-use tracing::info;
-use std::{fs::File};
+use eframe::{
+    egui::{
+        self, Color32, ColorImage, Image, Rect, Response, TextureHandle, TextureOptions, Ui, Vec2, load::SizedTexture, vec2,
+    }
+};
 
 use crate::FractalType::Mandelbrot;
 
@@ -13,13 +11,21 @@ const MAX_ITERATIONS: usize = 256;
 const DIVIDER:f32  = 8.;
 
 fn main() -> eframe::Result<()> {
+    #[cfg(debug_assertions)]
+    {
 
-    let file = File::create("app.log").expect("");
-    let (non_blocking, _guard) = non_blocking(file);
-    fmt()
-        .with_writer(non_blocking)
-        .with_ansi(false)
+        use tracing_subscriber::{
+            util::SubscriberInitExt,
+            filter::EnvFilter,
+            layer::SubscriberExt
+        };
+
+        tracing_subscriber::registry()
+        .with(EnvFilter::try_from_default_env().unwrap_or_else(|_| env!("CARGO_CRATE_NAME").into()))
+        .with(tracing_subscriber::fmt::layer().pretty())
         .init();
+    }
+
     let native_options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_inner_size(Vec2::new(800., 600.))
@@ -37,13 +43,13 @@ fn main() -> eframe::Result<()> {
 enum FractalType {
     #[default]
     Mandelbrot,
-    Julia,
-    Serpinsky
+    Julia
 }
 
 impl FractalType {
 
-    fn get_initial(&self) -> ((f64, f64), (f64, f64)){
+    fn get_initial(&self) -> ((f64, f64), (f64, f64)) {
+
         match self {
             Self::Mandelbrot => ((-2., 2.), (-1.5, 1.5 )),
             _ => ((-2., 2.), (-1.5, 1.5 ))
@@ -57,12 +63,7 @@ impl FractalType {
         let (cx, cy, mut zx, mut zy) = match self {
             Mandelbrot => (x, y, 0.,0.),
             _ =>
-            (
-                // -0.8, 0.156,
-                // -0.7, 0.27015,
-                -0.4, 0.6,
-                x, y
-            )
+            (-0.4, 0.6, x, y)
         };
 
         while zx * zx + zy * zy <= 4.0  && iter < MAX_ITERATIONS {
@@ -74,27 +75,8 @@ impl FractalType {
         let v = vec2(zx as f32, zy as f32);
         iter as f32  + 1. - v.length().log2().log2() as f32
     }
-
-
-    fn ship(&self, x: f64, y: f64) -> f32 {
-        let (mut zx, mut zy) = (0.to_f64(), 0.to_f64());
-        let mut iter = 0;
-
-        while (zx * zx + zy * zy <= 4.0) && (iter < MAX_ITERATIONS) {
-            let ax = zx.abs();
-            let ay = zy.abs();
-            let x_new = ax * ax - ay * ay + x;
-            let y_new = 2.0 * ax * ay + y;
-            zx = x_new;
-            zy = y_new;
-            iter += 1
-        }
-
-        let v = vec2(zx as f32, zy as f32);
-        iter as f32  + 1. - v.length().log2().log2() as f32
-    }
-
 }
+
 
 
 #[derive(Default)]
@@ -110,6 +92,7 @@ struct FractalApp {
 
 impl FractalApp {
     fn new(_cc: &eframe::CreationContext<'_>) -> Self {
+        tracing::info!("Start!!!");
         let initial = FractalType::Mandelbrot.get_initial();
         Self {
             fractal_type: FractalType::Mandelbrot,
@@ -138,39 +121,38 @@ impl FractalApp {
     // ---
 
     fn calculate_fractal(&mut self, ui: &mut Ui) {
-            let width = self.view_size.x as usize;
-            let height = self.view_size.y as usize;        // let mut zx = cx;
-            let val_x = self.range_x.1 - self.range_x.0;
-            let val_y = self.range_y.1 - self.range_y.0;
-            self.step = if width > height {val_y / height as f64} else  {val_x / width as f64};
-            let mut buffer = Vec::with_capacity(width * height);
+        let width = self.view_size.x as usize;
+        let height = self.view_size.y as usize;        // let mut zx = cx;
+        let val_x = self.range_x.1 - self.range_x.0;
+        let val_y = self.range_y.1 - self.range_y.0;
+        self.step = if width > height {val_y / height as f64} else  {val_x / width as f64};
+        let mut buffer = Vec::with_capacity(width * height);
 
-            for y in 0 .. height as usize {
-                for x in 0 .. width as usize {
-                    buffer.push(
-                        // Color32::RED
-                        Self::get_color(
-                            self.fractal_type.
-                            escape_time(
-                                self.range_x.0 + x as f64 * self.step,
-                                self.range_y.0 + y as f64 * self.step
-                            )
+        for y in 0 .. height as usize {
+            for x in 0 .. width as usize {
+                buffer.push(
+                    Self::get_color(
+                        self.fractal_type.
+                        escape_time(
+                            self.range_x.0 + x as f64 * self.step,
+                            self.range_y.0 + y as f64 * self.step
                         )
-                    );
-                }
+                    )
+                );
             }
+        }
 
-            let image = ColorImage::new([width , height], buffer.clone());
+        let image = ColorImage::new([width , height], buffer.clone());
 
-            if let Some(texture) = &mut self.texture {
-                texture.set(image, TextureOptions::default());
-            } else {
-                self.texture = Some(ui.load_texture(
-                    "pixel-canvas",
-                    image,
-                    TextureOptions::default(),
-                ));
-            }
+        if let Some(texture) = &mut self.texture {
+            texture.set(image, TextureOptions::default());
+        } else {
+            self.texture = Some(ui.load_texture(
+                "pixel-canvas",
+                image,
+                TextureOptions::default(),
+            ));
+        }
     }
 
     // ---
@@ -186,7 +168,6 @@ impl FractalApp {
             let prev = self.fractal_type.clone();
             ui.selectable_value(&mut self.fractal_type, FractalType::Mandelbrot, "Mandelbrot");
             ui.selectable_value(&mut self.fractal_type, FractalType::Julia, "Julia");
-            ui.selectable_value(&mut self.fractal_type, FractalType::Serpinsky, "Serpinsky");
             // ui.label(&format!("x: {:.6}, {:.6}  y: {:.6} , {:.6} ", self.range_x.0, self.range_x.1, self.range_y.0, self.range_y.1));
             ui.label(&format!("x: {:.6}, {:.6}", self.range_x.0, self.range_x.1));
             ui.label(&format!("y: {:.6}, {:.6}", self.range_y.0, self.range_y.1));
@@ -243,7 +224,7 @@ impl FractalApp {
         );
     }
 
-    // ---info!("step  clac {}", self.step);
+    // ---
 
     fn range_in( &mut self, rect: Rect) {
         self.range_x = (
