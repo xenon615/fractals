@@ -8,7 +8,7 @@ Egui(https://github.com/emilk/egui)
 ## Implementation details  
 Scoped threads are used to improve performance.
 ## So, meet...  
-### Mantelbrot 
+### Mandelbrot 
 ![Mantelbrot](img/mandelbrot.png)
 ### Julia 
 ![Julia](img/julia.png)
