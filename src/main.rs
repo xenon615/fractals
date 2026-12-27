@@ -69,7 +69,16 @@ impl FractalType {
         let (cx, cy, mut zx, mut zy) = match self {
             Mandelbrot => (x, y, 0.,0.),
             _ =>
-            (-0.4, 0.6, x, y)
+            (
+                // -0.4, 0.6,
+                // -0.70176 , - 0.3842,
+                // 0.355534 , -0.337292,
+                // -0.835, -0.2321,
+                // -0.7269 ,0.1889,
+                -0.8, 0.156,
+
+                x, y)
+
         };
 
         while zx * zx + zy * zy <= 4.0  && iter < MAX_ITERATIONS {
