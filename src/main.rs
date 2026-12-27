@@ -1,7 +1,7 @@
 use std::thread::scope;
 use eframe::{
     egui::{
-        self, Color32, ColorImage, Image, Rect, Response, TextureHandle, TextureOptions, Ui, Vec2, load::SizedTexture, vec2,
+        self, Color32, ColorImage, Image, Rect, Response, TextureHandle, TextureOptions, Ui, Vec2, load::SizedTexture,
     }
 };
 use tracing::info;
@@ -51,7 +51,6 @@ enum FractalType {
 // ---
 
 impl FractalType {
-
     fn get_initial(&self) -> ((f64, f64), (f64, f64)) {
         // -0.418977, -0.418817 y: 0.602202, 0.602293
         match self {
