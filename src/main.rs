@@ -1,19 +1,20 @@
+use std::thread::scope;
 use eframe::{
     egui::{
         self, Color32, ColorImage, Image, Rect, Response, TextureHandle, TextureOptions, Ui, Vec2, load::SizedTexture, vec2,
     }
 };
-
+use tracing::info;
 use crate::FractalType::Mandelbrot;
-
-
-const MAX_ITERATIONS: usize = 256;
-const DIVIDER:f32  = 8.;
+const MAX_ITERATIONS: usize = 512;
+const ZOOM:f32  = 8.;
+const SCREEN_INITIAL_WIDTH: f32 = 800.;
+const SCREEN_INITIAL_HEIGHT: f32 = 600.;
+const NUM_THREADS: usize = 16;
 
 fn main() -> eframe::Result<()> {
     #[cfg(debug_assertions)]
     {
-
         use tracing_subscriber::{
             util::SubscriberInitExt,
             filter::EnvFilter,
@@ -28,7 +29,8 @@ fn main() -> eframe::Result<()> {
 
     let native_options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
-            .with_inner_size(Vec2::new(800., 600.))
+            .with_inner_size(Vec2::new(SCREEN_INITIAL_WIDTH, SCREEN_INITIAL_HEIGHT))
+            // .with_fullscreen(true)
         ,
         ..Default::default()
     };
@@ -46,11 +48,16 @@ enum FractalType {
     Julia
 }
 
+// ---
+
 impl FractalType {
 
     fn get_initial(&self) -> ((f64, f64), (f64, f64)) {
-
+        // -0.418977, -0.418817 y: 0.602202, 0.602293
         match self {
+            // Self::Mandelbrot =>  ((-0.418908, -0.418889) , (0.602211, 0.602222)),
+            // Self::Mandelbrot => ((-0.418977, -0.418817) , (0.602202, 0.602293)),
+            // Self::Mandelbrot => ((0.418921, -0.418901) , (0.602236, 0.602248)),
             Self::Mandelbrot => ((-2., 2.), (-1.5, 1.5 )),
             _ => ((-2., 2.), (-1.5, 1.5 ))
         }
@@ -72,12 +79,12 @@ impl FractalType {
             zx = next_zx;
             iter += 1;
         }
-        let v = vec2(zx as f32, zy as f32);
-        iter as f32  + 1. - v.length().log2().log2() as f32
+        // attempt to smooth
+        let l = zx * zx + zy * zy;
+        iter as f32  + 1. - l.log2().log2() as f32
+
     }
 }
-
-
 
 #[derive(Default)]
 struct FractalApp {
@@ -87,7 +94,7 @@ struct FractalApp {
     range_x: (f64, f64),
     range_y: (f64, f64),
     step: f64,
-    frame_offset: Vec2
+    frame_offset: Vec2,
 }
 
 impl FractalApp {
@@ -121,37 +128,54 @@ impl FractalApp {
     // ---
 
     fn calculate_fractal(&mut self, ui: &mut Ui) {
-        let width = self.view_size.x as usize;
-        let height = self.view_size.y as usize;        // let mut zx = cx;
+        let timer = std::time::Instant::now();
+        let width = self.view_size.x as usize ;
+        let height = NUM_THREADS * (self.view_size.y as usize / NUM_THREADS);
+
+        let height_step = height / NUM_THREADS;
         let val_x = self.range_x.1 - self.range_x.0;
         let val_y = self.range_y.1 - self.range_y.0;
         self.step = if width > height {val_y / height as f64} else  {val_x / width as f64};
-        let mut buffer = Vec::with_capacity(width * height);
 
-        for y in 0 .. height as usize {
-            for x in 0 .. width as usize {
-                buffer.push(
-                    Self::get_color(
-                        self.fractal_type.
-                        escape_time(
-                            self.range_x.0 + x as f64 * self.step,
-                            self.range_y.0 + y as f64 * self.step
-                        )
-                    )
-                );
+        let mut buffer = Vec::new();
+        buffer.resize(width * height,  Color32::GREEN);
+        let range_x = self.range_x;
+        let range_y = self.range_y;
+        let step = self.step;
+        scope(| s | {
+            let mut handles = Vec::new();
+            for (idx, chunk) in buffer.chunks_mut(width * height_step).enumerate() {
+                let fract_type = self.fractal_type.clone();
+                let handle = s.spawn(move || {
+                    let y_add = idx * height_step;
+                    for y in 0 .. height_step {
+                        for x in 0 .. width as usize {
+                            chunk[y * width +  x] =
+                                Self::get_color(
+                                    fract_type.
+                                    escape_time(
+                                        range_x.0 + x as f64 * step,
+                                        range_y.0 + (y + y_add) as f64 * step
+                                    )
+                                )
+                            ;
+                        }
+                    }
+                });
+                handles.push(handle);
             }
-        }
+            for handle  in  handles {
+                handle.join().unwrap();
+            }
+        });
+
+        info!("{}", timer.elapsed().as_millis());
 
         let image = ColorImage::new([width , height], buffer.clone());
-
         if let Some(texture) = &mut self.texture {
             texture.set(image, TextureOptions::default());
         } else {
-            self.texture = Some(ui.load_texture(
-                "pixel-canvas",
-                image,
-                TextureOptions::default(),
-            ));
+            self.texture = Some(ui.load_texture("pixel-canvas", image, TextureOptions::default()));
         }
     }
 
@@ -168,7 +192,6 @@ impl FractalApp {
             let prev = self.fractal_type.clone();
             ui.selectable_value(&mut self.fractal_type, FractalType::Mandelbrot, "Mandelbrot");
             ui.selectable_value(&mut self.fractal_type, FractalType::Julia, "Julia");
-            // ui.label(&format!("x: {:.6}, {:.6}  y: {:.6} , {:.6} ", self.range_x.0, self.range_x.1, self.range_y.0, self.range_y.1));
             ui.label(&format!("x: {:.6}, {:.6}", self.range_x.0, self.range_x.1));
             ui.label(&format!("y: {:.6}, {:.6}", self.range_y.0, self.range_y.1));
             if let Some(pos) = ui.input(|i| i.pointer.hover_pos()) {
@@ -183,12 +206,6 @@ impl FractalApp {
                 self.calculate_fractal(ui);
             }
         }).response
-    }
-
-    // ---
-
-    fn central_panel(&mut self, ui: &mut Ui) -> Response {
-        self.canvas(ui)
     }
 
     // ---
@@ -212,7 +229,7 @@ impl FractalApp {
             pos.x as f64  * self.step + self.range_x.0,
             pos.y as f64  * self.step + self.range_y.0,
         );
-        self.step *= DIVIDER as f64;
+        self.step *= ZOOM as f64;
 
         self.range_x = (
             data_pos.0 - (self.step * self.view_size.x as f64 / 2.),
@@ -240,7 +257,7 @@ impl FractalApp {
 
     fn frame (&mut self, ui: &mut Ui) -> Response {
         let rect = ui.min_rect();
-        let frame_size = self.view_size / DIVIDER;
+        let frame_size = self.view_size / ZOOM;
         let frame_min = rect.min + self.frame_offset;
         let mut frame_rect = Rect::from_min_size(frame_min, frame_size);
         let frame_id = ui.make_persistent_id("moving_frame");
@@ -287,11 +304,11 @@ impl eframe::App for FractalApp {
                 self.calculate_fractal(ui);
             }
 
-            self.view_size = ui.available_size();
-            if self.texture.is_none() {
+            if self.view_size != ui.available_size() {
+                self.view_size = ui.available_size();
                 self.calculate_fractal(ui);
             }
-            self.central_panel(ui);
+            self.canvas(ui);
             self.frame(ui);
         });
     }
