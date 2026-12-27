@@ -4,6 +4,6 @@ But who cares? ;)
 A fractal is a beautiful thing, and beauty seems to be supposed to save the world, therefore many fractals are for the better.  
 On other side , Rust is an  beautiful language, but it’s boring to learn just like that, so here is my contribution to saving the world, yes!
 ## Mantelbrot 
-![Mantelbrot](mandelbrot.png)
+![Mantelbrot](img/mandelbrot.png)
 ## Julia 
-![Julia](julia.png)
+![Julia](img/julia.png)
