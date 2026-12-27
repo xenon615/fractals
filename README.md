@@ -7,7 +7,8 @@ On other side , Rust is an  beautiful language, but it’s boring to learn just 
 Egui(https://github.com/emilk/egui)
 ## Implementation details  
 Scoped threads are used to improve performance.
-## Mantelbrot 
+## So, meet...  
+### Mantelbrot 
 ![Mantelbrot](img/mandelbrot.png)
-## Julia 
+### Julia 
 ![Julia](img/julia.png)
